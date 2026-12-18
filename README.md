@@ -121,7 +121,7 @@ $ echo $?
 ```
 
 Exit 0 means met. Exit 1 means keep going, and stdout is the next step. Exit 2 means the star is
-missing or not drivable, so nothing was judged.
+missing or not drivable, or a file could not be read, so nothing was judged.
 
 ## What the tool refuses
 
@@ -175,7 +175,8 @@ print(json.dumps({"met": False, "weakest": data["requirements"][0]}))
 The judge prints `{"met": true|false, "weakest": "<requirement, optional>"}`, or prints nothing
 at all and lets its exit code decide (0 = met). A judge that prints text without a readable
 verdict is treated as unreachable: a broken answer must never read as agreement, and a gate that
-cannot reach its judge never passes silently.
+cannot reach its judge never passes silently. The same goes for a judge that prints `met: true` but
+exits with anything other than 0, and for any exit code other than 0 or 1.
 
 The judge runs through a shell, so quote paths that contain spaces. If it cannot be launched at
 all, the gate says so and returns not-met rather than passing.

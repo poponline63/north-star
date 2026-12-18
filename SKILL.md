@@ -133,7 +133,7 @@ exit code:
 
 - **0** the goal is met.
 - **1** keep going. stdout is the next step, naming the weakest requirement and how it is seen.
-- **2** the star is missing or not drivable, so nothing was judged.
+- **2** the star is missing or not drivable, or a file could not be read, so nothing was judged.
 
 Its order matters: deterministic `gates` first (a failure short-circuits and its output becomes
 the next step), then the state, then a judge if one is configured.
@@ -149,7 +149,8 @@ A judge is any command. It gets the star and the state as JSON on stdin and prin
 `{"met": true|false, "weakest": "<requirement>"}`, or prints nothing and lets its exit code
 decide. Point `--judge` at a script, a model call, or another agent. A judge that prints text
 without a readable verdict counts as unreachable, because a broken answer must never read as
-agreement.
+agreement. So does one that prints `met: true` with an exit code other than 0, or that exits with
+anything other than 0 or 1.
 
 The judge runs through a shell, so quote paths that contain spaces:
 `--judge "\"/path with spaces/python\" judge.py"`. If the judge cannot be launched, the gate says
