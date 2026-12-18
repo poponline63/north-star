@@ -279,6 +279,58 @@ def main() -> int:
         code, out = run("gate", "demo", "--no-judge", home=home, expect=1)
         check("--no-judge says plainly that nothing ranked the work",
               "No judge is configured" in out, out[:300])
+
+        # 14. robust exit codes, missing files, shell commands, and paths
+        # Bug 1: A judge that exits 2 (error) must never pass even if stdout says met
+        judge_err = home / "judge_err.py"
+        judge_err.write_text("import sys\nprint(\"{\\\"met\\\": true}\")\nsys.exit(2)\n", encoding="utf-8")
+        code, out = run("gate", "demo", "--judge", judge_cmd(judge_err), home=home, expect=1)
+        check("a judge that exits 2 never passes",
+              "could not reach its judge" in out and "judge exited 2" in out, out[:400])
+
+        # Bug 2: gate --state-file with nonexistent file exits 2 cleanly
+        code, out = run("gate", "demo", "--state-file", str(home / "missing_state.md"), home=home, expect=2)
+        check("gate with missing state file exits 2", "cannot read state file" in out and "Traceback" not in out, out[:300])
+
+        # Bug 3: check --all exits 2 when a saved star is unreadable
+        (home / "stars" / "corrupt.json").write_text("{corrupt", encoding="utf-8")
+        code, out = run("check", "--all", home=home, expect=2)
+        check("check --all exits 2 on corrupted star", "unreadable" in out and code == 2, out[:300])
+        (home / "stars" / "corrupt.json").unlink()
+
+        # Bug 4: gate shell check with invalid cwd fails cleanly without traceback
+        code, out = run("gate", "gated", "--cwd", str(home / "nonexistent_dir"), home=home, expect=1)
+        check("gate with missing cwd fails cleanly", "gate failed" in out and "Traceback" not in out, out[:300])
+
+        # Bug 5: set with missing from-json exits 2, and invalid JSON exits 2
+        code, out = run("set", "missing_star", "--from-json", str(home / "nonexistent.json"), home=home, expect=2)
+        check("set with missing file exits 2", "cannot read" in out and "Traceback" not in out, out[:300])
+        code, out = run("set", "bad_json", "--from-json", "-", stdin="{invalid", home=home, expect=2)
+        check("set with invalid JSON exits 2", code == 2 and "not valid JSON" in out and "Traceback" not in out, out[:300])
+
+        # Bug 6: jev_judge --state-file with missing file exits 2 cleanly
+        code, out = run("--state-file", str(home / "nonexistent.md"), home=home, expect=2, script=judge)
+        check("jev_judge with missing state file exits 2", "cannot read file" in out and "Traceback" not in out, out[:300])
+
+        # Bug 7: prompt uses posix slashes for evidence file path
+        code, out = run("prompt", "demo", home=home, expect=0)
+        check("prompt evidence path uses posix slashes", "state/demo.md" in out and "\\" not in out, out[:300])
+        import importlib.util
+        from pathlib import PureWindowsPath
+        spec = importlib.util.spec_from_file_location("ns_check", TOOL)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        mod.state_path = lambda name: PureWindowsPath("C:\\Users\\user\\.hermes\\north-star\\state\\demo.md")
+        p_text = mod.build_prompt("demo", {"goal": "test", "for_whom": "test", "requirements": ["r"], "checks": {"r": "check one two"}, "out_of_scope": ["x"], "stop_rule": "s", "first_action": "a"})
+        check("prompt normalizes windows backslashes to forward slashes", "C:/Users/user" in p_text and "\\" not in p_text)
+
+        # Bug 8: non-dict JSON in star files handled cleanly without AttributeError
+        (home / "stars" / "nondict.json").write_text("[1, 2]", encoding="utf-8")
+        code, out = run("list", home=home, expect=0)
+        check("list handles non-dict star without crash", "unreadable" in out and "Traceback" not in out, out[:300])
+        code, out = run("check", "--all", home=home, expect=2)
+        check("check --all handles non-dict star with exit 2", code == 2 and "Traceback" not in out, out[:300])
+        (home / "stars" / "nondict.json").unlink()
     finally:
         shutil.rmtree(home, ignore_errors=True)
 

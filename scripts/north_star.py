@@ -148,9 +148,14 @@ def load_star(name: str) -> Optional[Dict[str, Any]]:
     if not path.exists():
         return None
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        raise SystemExit(f"{path} is not readable JSON: {exc}")
+        print(f"{path} is not readable JSON: {exc}", file=sys.stderr)
+        raise SystemExit(2)
+    if not isinstance(data, dict):
+        print(f"{path} is not a JSON object", file=sys.stderr)
+        raise SystemExit(2)
+    return data
 
 
 def save_star(name: str, star: Dict[str, Any]) -> Path:
@@ -160,11 +165,20 @@ def save_star(name: str, star: Dict[str, Any]) -> Path:
 
 
 def read_json(source: str) -> Dict[str, Any]:
-    text = sys.stdin.read() if source == "-" else Path(source).read_text(encoding="utf-8")
     try:
-        return json.loads(text)
+        text = sys.stdin.read() if source == "-" else Path(source).read_text(encoding="utf-8")
+    except OSError as exc:
+        print(f"cannot read {source!r}: {exc}", file=sys.stderr)
+        raise SystemExit(2)
+    try:
+        data = json.loads(text)
     except ValueError as exc:
-        raise SystemExit(f"that is not valid JSON: {exc}")
+        print(f"that is not valid JSON: {exc}", file=sys.stderr)
+        raise SystemExit(2)
+    if not isinstance(data, dict):
+        print(f"{source!r} is not a JSON object", file=sys.stderr)
+        raise SystemExit(2)
+    return data
 
 
 # ── validation: what makes a star drivable ────────────────────────────────
@@ -172,7 +186,8 @@ def read_json(source: str) -> Dict[str, Any]:
 def validate_star(star: Dict[str, Any]) -> List[str]:
     """Return the reasons this star cannot drive a run. Empty means it can."""
     problems: List[str] = []
-    star = star or {}
+    if not isinstance(star, dict):
+        return ["star: must be a JSON object."]
 
     goal = str(star.get("goal") or "").strip()
     if not goal:
@@ -271,7 +286,7 @@ def build_prompt(name: str, star: Dict[str, Any]) -> str:
         lines += ["", "FIRST STEP", str(star["first_action"])]
 
     lines += ["", "CHECK BEFORE SAYING DONE",
-              f"- Keep this run's evidence in {state_path(name)}: append one short line per real "
+              f"- Keep this run's evidence in {state_path(name).as_posix()}: append one short line per real "
               "result, with the command and what it actually printed "
               f"({tool_cmd('evidence', name, '--add', chr(34) + '...' + chr(34))}). That file is "
               "what the gate reads, and an empty file means there is nothing to judge.",
@@ -301,6 +316,8 @@ def run_shell_gates(commands: List[str], cwd: Optional[str] = None,
                                   encoding="utf-8", errors="replace", timeout=timeout_s)
         except subprocess.TimeoutExpired:
             return False, f"gate timed out after {timeout_s}s: {command}"
+        except OSError as exc:
+            return False, f"gate failed to start: {exc}"
         if proc.returncode != 0:
             tail = ((proc.stdout or "") + (proc.stderr or "")).strip()[-2000:]
             return False, f"gate failed (exit {proc.returncode}): {command}\n{tail}"
@@ -327,7 +344,13 @@ def run_judge(command: str, name: str, star: Dict[str, Any], state_text: str,
                               errors="replace", timeout=timeout_s)
     except subprocess.TimeoutExpired:
         return None, "", {}, f"the judge timed out after {timeout_s}s"
+    except OSError as exc:
+        return None, "", {}, f"the judge could not be started: {exc}"
     out = (proc.stdout or "").strip()
+    if proc.returncode not in (0, 1):
+        stderr = (proc.stderr or "").strip()[-400:]
+        out_tail = out[-400:]
+        return None, "", {}, f"the judge exited {proc.returncode}: {stderr or out_tail or 'no output'}"
     met, weakest, intended, extra = parse_judge_output(out)
     if met is None:
         if intended:
@@ -338,10 +361,9 @@ def run_judge(command: str, name: str, star: Dict[str, Any], state_text: str,
             return None, "", {}, ("the judge printed text but no verdict. Expected "
                                   '{"met": true|false, "weakest": "..."} on stdout. A bare exit '
                                   f"code is only honoured when the judge prints nothing: {out[-400:]}")
-        if proc.returncode not in (0, 1):
-            stderr = (proc.stderr or "").strip()[-400:]
-            return None, "", {}, f"the judge exited {proc.returncode}: {stderr or out or 'no output'}"
         met = proc.returncode == 0
+    elif proc.returncode != 0 and met:
+        return None, "", {}, f"the judge reported met=true but exited {proc.returncode}"
     return met, weakest, extra, ""
 
 
@@ -523,22 +545,31 @@ def cmd_set(args: argparse.Namespace) -> int:
 
 def cmd_check(args: argparse.Namespace) -> int:
     targets: List[Tuple[str, Dict[str, Any]]] = []
+    worst = 0
     if args.file:
         targets.append((Path(args.file).name, read_json(args.file)))
     elif args.all:
         for path in sorted(stars_dir().glob("*.json")):
             try:
-                targets.append((path.stem, json.loads(path.read_text(encoding="utf-8"))))
+                data = json.loads(path.read_text(encoding="utf-8"))
+                if not isinstance(data, dict):
+                    print(f"{path.stem}: not a JSON object")
+                    worst = max(worst, 2)
+                    continue
+                targets.append((path.stem, data))
             except (OSError, ValueError) as exc:
                 print(f"{path.stem}: unreadable ({exc})")
+                worst = max(worst, 2)
     else:
+        if not args.name:
+            print("check needs a star name, --file <path>, or --all", file=sys.stderr)
+            return 2
         star = load_star(args.name)
         if star is None:
             print(f"no north star named {args.name!r}", file=sys.stderr)
             return 2
         targets.append((slug(args.name), star))
 
-    worst = 0
     for name, star in targets:
         problems = validate_star(star)
         if problems:
@@ -564,6 +595,9 @@ def cmd_list(args: argparse.Namespace) -> int:
         try:
             star = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
+            print(f"{path.stem}: unreadable")
+            continue
+        if not isinstance(star, dict):
             print(f"{path.stem}: unreadable")
             continue
         print(f"{path.stem}: {star.get('goal')}")
@@ -620,8 +654,18 @@ def cmd_evidence(args: argparse.Namespace) -> int:
 
 def cmd_gate(args: argparse.Namespace) -> int:
     judge = None if args.no_judge else (args.judge or os.environ.get("NORTH_STAR_JUDGE") or "auto")
-    result = run_gate(args.name, args.state or (Path(args.state_file).read_text(encoding="utf-8")
-                                                if args.state_file else ""),
+    state_text = args.state or ""
+    if not state_text and args.state_file:
+        try:
+            state_text = Path(args.state_file).read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            msg = f"cannot read state file {args.state_file!r}: {exc}"
+            if args.json:
+                print(json.dumps({"ok": False, "exit_code": 2, "text": msg}, indent=2, ensure_ascii=False))
+            else:
+                print(msg, file=sys.stderr)
+            return 2
+    result = run_gate(args.name, state_text,
                       judge=judge, cwd=args.cwd, timeout_s=args.timeout)
     if args.json:
         print(json.dumps(result, indent=2, ensure_ascii=False))

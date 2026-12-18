@@ -270,7 +270,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     raw = sys.stdin.read() if not argv else ""
     if argv:  # explicit file argument: --state-file <path>, otherwise stdin
         if argv[0] in ("--state-file", "--star-file") and len(argv) > 1:
-            raw = Path(argv[1]).read_text(encoding="utf-8", errors="replace")
+            try:
+                raw = Path(argv[1]).read_text(encoding="utf-8", errors="replace")
+            except OSError as exc:
+                print(f"cannot read file {argv[1]!r}: {exc}", file=sys.stderr)
+                return 2
         else:
             print(f"unexpected arguments: {' '.join(argv)}", file=sys.stderr)
             return 2
