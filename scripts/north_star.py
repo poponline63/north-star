@@ -223,9 +223,9 @@ def validate_star(star: Dict[str, Any]) -> List[str]:
     gates = star.get("gates") or []
     if gates and not isinstance(gates, list):
         problems.append("gates: must be a list of shell commands that exit 0 when true.")
-    required = [f for f in star if f not in SCHEMA_FIELDS]
-    if required:
-        problems.append(f"unknown fields: {', '.join(sorted(required))}. "
+    unknown = [f for f in star if f not in SCHEMA_FIELDS]
+    if unknown:
+        problems.append(f"unknown fields: {', '.join(sorted(unknown))}. "
                         "An unknown field is a note to yourself that nobody reads.")
     return problems
 
@@ -315,8 +315,8 @@ def run_judge(command: str, name: str, star: Dict[str, Any], state_text: str,
     {"met": true|false, "weakest": "<requirement, optional>"}. Printing nothing at all means
     the exit code decides: 0 = met, anything else = not met. A judge that prints text without a
     readable verdict is treated as unreachable, because a broken answer must never read as
-    agreement. Any command works: a script, a model call, or another agent. This tool ships no
-    judge of its own.
+    agreement. Any command works: a script, a model call, or another agent. The bundled
+    jev_judge.py is one such command; this function treats it like any other.
     """
     payload = {"name": name, "goal": star.get("goal"),
                "requirements": star.get("requirements") or [],

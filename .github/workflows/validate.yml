@@ -7,7 +7,8 @@ on:
 
 jobs:
   smoke:
-    runs-on: ubuntu-latest
+    # ubuntu-latest moved to 26.04, which has no Python 3.9 build for setup-python.
+    runs-on: ubuntu-24.04
     strategy:
       matrix:
         python-version: ["3.9", "3.12"]
@@ -18,5 +19,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: every claim in the README, asserted
         run: python scripts/smoke_test.py
+      - name: unit tests (stdlib unittest, no network)
+        run: python -m unittest discover -s tests -v
       - name: the shipped example star is drivable
         run: python scripts/north_star.py check --file templates/star.example.json

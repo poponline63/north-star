@@ -9,6 +9,10 @@ either direction (refused a drivable star, or accepted one no run could satisfy)
    ```bash
    python3 scripts/smoke_test.py
    ```
+   Then the unit tests, which are stdlib `unittest` and stub every network call:
+   ```bash
+   python3 -m unittest discover -s tests
+   ```
 2. If you change what the tool prints or refuses, update the README example that shows it. Every
    claim in the README is asserted by the smoke test, so keep them in step.
 3. Stay stdlib-only. No dependencies.
