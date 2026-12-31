@@ -366,7 +366,10 @@ def parse_judge_output(out: str) -> Tuple[Optional[bool], str, bool, Dict[str, A
         if isinstance(parsed, dict):
             extra = {k: v for k, v in parsed.items() if k not in ("met", "weakest")}
             if "met" in parsed:
-                return bool(parsed.get("met")), str(parsed.get("weakest") or ""), True, extra
+                if not isinstance(parsed.get("met"), bool):
+                    # "false", 1, null: not a verdict. Never let it read as agreement.
+                    return None, "", True, extra
+                return parsed["met"], str(parsed.get("weakest") or ""), True, extra
             return None, "", True, extra
     if re.search(r"[\"']?met[\"']?\s*[:=]", out, re.IGNORECASE):
         return None, "", True, {}

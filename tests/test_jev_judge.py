@@ -93,10 +93,6 @@ class CallJevRetries(unittest.TestCase):
         self.assertEqual(json.loads(request.data), {"state": "state", "model": "m",
                                                     "questions": {"done": {}}})
 
-    @unittest.skip("BUG: a read timeout raises TimeoutError, which call_jev does not catch, so "
-                   "the script dies with a traceback and exit 1. The gate then reads that as a "
-                   "plain 'not met' instead of 'could not reach its judge' (exit 2). Listed in "
-                   "the PR; app code left unchanged as asked.")
     def test_a_read_timeout_is_a_judge_error(self):
         result, stub = self.call(TimeoutError("timed out"), TimeoutError("timed out"),
                                  TimeoutError("timed out"))
