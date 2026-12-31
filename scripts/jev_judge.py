@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import sys
 import time
 import urllib.error
@@ -141,8 +142,9 @@ def call_jev(state: Any, questions: Dict[str, Any], *, key: str, url: str, model
                 time.sleep(min(8.0, 0.75 * (2 ** attempt)))
                 continue
             raise JudgeError(last) from exc
-        except urllib.error.URLError as exc:
-            last = f"network: {exc.reason}"
+        except (urllib.error.URLError, TimeoutError, socket.timeout) as exc:
+            # A timeout while reading the reply is not wrapped in URLError.
+            last = f"network: {getattr(exc, 'reason', None) or str(exc) or 'timed out'}"
             if attempt + 1 < retries:
                 time.sleep(min(8.0, 0.75 * (2 ** attempt)))
                 continue

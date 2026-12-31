@@ -135,10 +135,6 @@ class JudgeContract(IsolatedHome):
         self.assertEqual(payload["requirements"], good_star()["requirements"])
         self.assertEqual(payload["state"], "- ran it: exit 0")
 
-    @unittest.skip("BUG: a judge answering {\"met\": \"false\"} is read as met, because "
-                   "parse_judge_output uses bool() on the value and any non-empty string is "
-                   "true. A malformed verdict must never read as agreement (CONTRIBUTING.md). "
-                   "Listed in the PR; app code left unchanged as asked.")
     def test_a_string_false_is_not_agreement(self):
         met, weakest, extra, error = self.judge('print(\'{"met": "false"}\')\n')
         self.assertIsNot(met, True)
